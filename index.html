@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GST Cash vs Credit Ledger Analyzer — VisionQuantech</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:940px;margin:0 auto;padding:24px 16px;color:#111;line-height:1.5}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:20px;margin-top:28px}
+p.sub{color:#555;margin:0 0 20px}
+label{display:block;font-weight:600;margin:14px 0 4px}
+input[type=text],input[type=number],input[type=date],textarea,select{width:100%;padding:9px 10px;border:1px solid #bbb;border-radius:6px;font:inherit;box-sizing:border-box}
+textarea{min-height:64px}small{color:#666;font-weight:400}
+button{padding:10px 18px;border:0;border-radius:6px;background:#111;color:#fff;font:inherit;cursor:pointer;margin:12px 8px 0 0}
+button.secondary{background:#eee;color:#111}
+#status{color:#555;margin-top:10px}
+.card{border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin:14px 0}
+.err{color:#b00020;white-space:pre-wrap}.note{color:#555;font-size:14px}
+.bad{color:#b00020}.ok{color:#0a6b2d}
+table{border-collapse:collapse;width:100%;margin:10px 0}th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;font-size:14px}
+th{background:#f5f5f5}td.num,th.num{text-align:right}
+.rowgrid{display:grid;grid-template-columns:1fr 2fr 1fr 1fr 1fr 1fr auto;gap:8px;align-items:end;margin:6px 0}
+.rowgrid label{margin:0;font-weight:400;font-size:13px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.saved{border-top:1px solid #ddd;margin-top:24px;padding-top:8px}
+</style>
+</head>
+<body>
+<h1>GST Cash vs Credit Ledger Analyzer</h1>
+<p class="sub">Enter your tax liability and your cash-ledger / credit-ledger entries. The analyzer shows both ledger balances, applies ITC in the Rule 88A order, forecasts the cash outflow, and flags any entry that would take an ITC balance negative. Estimates only — verify on gst.gov.in / with a CA.</p>
+<form id="f" onsubmit="calc();return false;">
+<h2>Tax liability for the period (Rs)</h2>
+<div class="grid3">
+<label>IGST payable <input type="number" id="l-igst" min="0" step="0.01" value="50000"></label>
+<label>CGST payable <input type="number" id="l-cgst" min="0" step="0.01" value="30000"></label>
+<label>SGST payable <input type="number" id="l-sgst" min="0" step="0.01" value="30000"></label>
+</div>
+<label>Interest + late fee + penalty (Rs — cash only, never from ITC) <input type="number" id="ifee" min="0" step="0.01" value="0"></label>
+<h2>Ledger entries</h2>
+<div id="entries"></div>
+<button type="button" class="secondary" onclick="addRow()">+ Add entry</button>
+<p class="note">Kind: credit = money/ITC added (deposit into cash ledger, ITC into credit ledger); debit = used to pay tax. Ledger: cash or credit. A credit-ledger debit larger than its balance is flagged — the portal rejects negative ITC.</p>
+<button type="submit">Analyze</button>
+<button type="button" class="secondary" id="savebtn" style="display:none" onclick="save()">Save result</button>
+<button type="button" class="secondary" onclick="exportCSV()">Export CSV</button>
+<button type="button" class="secondary" onclick="exportJSON()">Export JSON</button>
+</form>
+<p id="status"></p>
+<div id="out"></div>
+<div class="saved"><h2>Saved results</h2><ul id="saved"></ul></div>
+<script>
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function inr(n){return "Rs "+Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function addRow(){document.getElementById("entries").insertAdjacentHTML("beforeend",'<div class="rowgrid"><label>Date<input type="date" class="dt" value="2026-11-10"></label><label>Party / note<input type="text" class="party" placeholder="e.g. ITC from Oct purchases"></label><label>Head<select class="head"><option value="igst">IGST</option><option value="cgst">CGST</option><option value="sgst">SGST</option></select></label><label>Kind<select class="kind"><option value="credit">Credit (+)</option><option value="debit">Debit (−)</option></select></label><label>Ledger<select class="ledger"><option value="credit">Credit ledger</option><option value="cash">Cash ledger</option></select></label><label>Amount (Rs)<input type="number" class="amt" min="0" step="0.01" value="20000"></label><button type="button" class="secondary" onclick="this.parentElement.remove()">Remove</button></div>');}
+addRow();addRow();
+var lastResult=null;
+function calc(){
+  var liability={igst:parseFloat(document.getElementById("l-igst").value)||0,cgst:parseFloat(document.getElementById("l-cgst").value)||0,sgst:parseFloat(document.getElementById("l-sgst").value)||0};
+  var ifee=parseFloat(document.getElementById("ifee").value)||0;
+  var creditBal={igst:0,cgst:0,sgst:0},cashBal={igst:0,cgst:0,sgst:0},cashIn=0,cashOut=0,flags=[],rows=[];
+  document.querySelectorAll("#entries .rowgrid").forEach(function(r){
+    var e={date:r.querySelector(".dt").value,party:r.querySelector(".party").value,head:r.querySelector(".head").value,kind:r.querySelector(".kind").value,ledger:r.querySelector(".ledger").value,amount:parseFloat(r.querySelector(".amt").value)||0};
+    var bal=e.ledger==="credit"?creditBal:cashBal;var before=bal[e.head];var note="";
+    if(e.kind==="credit"){bal[e.head]=Math.round((before+e.amount)*100)/100;if(e.ledger==="cash")cashIn+=e.amount;}
+    else{var after=Math.round((before-e.amount)*100)/100;if(e.ledger==="credit"&&after<0){flags.push(e.date+": "+(e.party||"entry")+" "+e.head.toUpperCase()+" debit of "+inr(e.amount)+" exceeds "+e.head.toUpperCase()+" credit balance "+inr(before)+" — negative ITC balance is not possible (portal would reject it)");note="NEGATIVE ITC ATTEMPT — blocked";}bal[e.head]=after;if(e.ledger==="cash")cashOut+=e.amount;}
+    rows.push(Object.assign({},e,{balance_after:bal[e.head],note:note}));
+  });
+  var rem={igst:liability.igst,cgst:liability.cgst,sgst:liability.sgst},avail={igst:creditBal.igst,cgst:creditBal.cgst,sgst:creditBal.sgst},used={igst:0,cgst:0,sgst:0};
+  ["igst","cgst","sgst"].forEach(function(h){var t=Math.min(avail.igst,rem[h]);avail.igst-=t;used.igst+=t;rem[h]-=t;});
+  ["cgst","igst"].forEach(function(h){var t=Math.min(avail.cgst,rem[h]);avail.cgst-=t;used.cgst+=t;rem[h]-=t;});
+  ["sgst","igst"].forEach(function(h){var t=Math.min(avail.sgst,rem[h]);avail.sgst-=t;used.sgst+=t;rem[h]-=t;});
+  var cashNeeded=Math.round((rem.igst+rem.cgst+rem.sgst+ifee)*100)/100;
+  lastResult={title:"GST cash vs credit ledger analysis",entries:rows,credit_ledger_balance:creditBal,cash_ledger_balance:cashBal,cash_deposited:Math.round(cashIn*100)/100,cash_used:Math.round(cashOut*100)/100,liability:liability,itc_used_rule88a:used,itc_leftover:avail,liability_remaining_after_itc:rem,interest_late_fee_cash_only:ifee,cash_outflow_forecast:cashNeeded,flags:flags};
+  var r=lastResult,h='<div class="card"><h2>'+esc(r.title)+'</h2><table><tr><th>Ledger</th><th class="num">IGST</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">Total</th></tr><tr><td>Credit ledger (ITC)</td><td class="num">'+inr(r.credit_ledger_balance.igst)+'</td><td class="num">'+inr(r.credit_ledger_balance.cgst)+'</td><td class="num">'+inr(r.credit_ledger_balance.sgst)+'</td><td class="num">'+inr(r.credit_ledger_balance.igst+r.credit_ledger_balance.cgst+r.credit_ledger_balance.sgst)+'</td></tr><tr><td>Cash ledger</td><td class="num">'+inr(r.cash_ledger_balance.igst)+'</td><td class="num">'+inr(r.cash_ledger_balance.cgst)+'</td><td class="num">'+inr(r.cash_ledger_balance.sgst)+'</td><td class="num">'+inr(r.cash_ledger_balance.igst+r.cash_ledger_balance.cgst+r.cash_ledger_balance.sgst)+'</td></tr><tr><td>ITC used (Rule 88A)</td><td class="num">'+inr(r.itc_used_rule88a.igst)+'</td><td class="num">'+inr(r.itc_used_rule88a.cgst)+'</td><td class="num">'+inr(r.itc_used_rule88a.sgst)+'</td><td class="num">—</td></tr><tr><td>Liability remaining</td><td class="num">'+inr(r.liability_remaining_after_itc.igst)+'</td><td class="num">'+inr(r.liability_remaining_after_itc.cgst)+'</td><td class="num">'+inr(r.liability_remaining_after_itc.sgst)+'</td><td class="num">'+inr(r.liability_remaining_after_itc.igst+r.liability_remaining_after_itc.cgst+r.liability_remaining_after_itc.sgst)+'</td></tr></table><p>Cash deposited: '+inr(r.cash_deposited)+' | Cash used: '+inr(r.cash_used)+' | ITC leftover: '+inr(r.itc_leftover.igst+r.itc_leftover.cgst+r.itc_leftover.sgst)+'</p><p><b>Cash outflow forecast: '+inr(r.cash_outflow_forecast)+'</b> (incl. interest/late fee '+inr(r.interest_late_fee_cash_only)+', cash only)</p>';
+  if(r.flags.length)h+='<p class="bad"><b>Flags:</b></p><ul>'+r.flags.map(function(f){return "<li class=\"bad\">"+esc(f)+"</li>";}).join("")+'</ul>';
+  h+='<table><tr><th>Date</th><th>Party</th><th>Head</th><th>Kind</th><th>Ledger</th><th class="num">Amount</th><th class="num">Balance after</th><th>Note</th></tr>'+r.entries.map(function(e){return "<tr><td>"+esc(e.date)+"</td><td>"+esc(e.party)+"</td><td>"+esc(e.head.toUpperCase())+"</td><td>"+esc(e.kind)+"</td><td>"+esc(e.ledger)+"</td><td class=\"num\">"+inr(e.amount)+"</td><td class=\"num\">"+inr(e.balance_after)+"</td><td>"+esc(e.note)+"</td></tr>";}).join("")+'</table><p class="note">Rules: Rule 88A order — IGST credit → IGST, CGST, SGST; CGST credit → CGST, IGST; SGST credit → SGST, IGST. CGST credit can never pay SGST and SGST credit can never pay CGST (Sec 49(5)). Interest, late fee and penalty are payable ONLY in cash, never from the credit ledger (Sec 49(3)/(4)).</p></div>';
+  document.getElementById("out").innerHTML=h;document.getElementById("status").textContent="";document.getElementById("status").className="";
+  document.getElementById("savebtn").style.display="";
+  try{localStorage.setItem("gst-cash-credit-ledger-analyzer-last",JSON.stringify({liability:liability,ifee:ifee}));}catch(e){}
+}
+function download(name,content,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type:type}));a.download=name;a.click();}
+function exportCSV(){if(!lastResult){alert("Analyze first.");return;}var csv="date,party,head,kind,ledger,amount,balance_after,note\n"+lastResult.entries.map(function(e){return [e.date,'"'+e.party.replace(/"/g,'""')+'"',e.head,e.kind,e.ledger,e.amount,e.balance_after,'"'+e.note.replace(/"/g,'""')+'"'].join(",");}).join("\n");download("gst-ledger-analysis.csv",csv,"text/csv");}
+function exportJSON(){if(!lastResult){alert("Analyze first.");return;}download("gst-ledger-analysis.json",JSON.stringify(lastResult,null,2),"application/json");}
+async function save(){if(!lastResult)return;try{var r=await fetch("/api/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({result:lastResult})});var j=await r.json();document.getElementById("status").textContent=r.ok?("Saved: "+j.id):("Save failed: "+(j.error||r.status));loadSaved();}catch(e){document.getElementById("status").textContent="Save needs the local server (python3 app.py). Result is still shown above.";}}
+async function loadSaved(){try{var r=await fetch("/api/items");var j=await r.json();document.getElementById("saved").innerHTML=(j.items||[]).map(function(i){return "<li>"+esc(i.title)+" — "+esc(i.id)+"</li>";}).join("")||"<li>No saved results yet.</li>";}catch(e){document.getElementById("saved").innerHTML="<li>Saved list needs the local server.</li>";}}
+loadSaved();
+</script>
+</body>
+</html>
