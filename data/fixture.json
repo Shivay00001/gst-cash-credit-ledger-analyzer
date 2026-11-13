@@ -1,0 +1,2 @@
+{"liability": {"igst": 50000, "cgst": 30000, "sgst": 30000}, "interest_late_fee": 0,
+ "entries": [{"date": "2026-11-10", "party": "ITC Oct", "head": "igst", "kind": "credit", "ledger": "credit", "amount": 110000}]}
