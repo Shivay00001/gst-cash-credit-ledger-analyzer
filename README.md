@@ -1,5 +1,7 @@
 # GST Cash vs Credit Ledger Analyzer
 
+Built by [VisionQuantech](https://visionquantech.com) — AI agents, apps & tools for small businesses.
+
 Ledger entries (date, party, debit/credit, cash vs credit ledger, GST paid via cash vs ITC) -> cash-ledger vs credit-ledger utilisation, ITC utilisation order (Rule 88A), cash outflow forecast, and flags for negative ITC balance attempts.
 
 ## Run
